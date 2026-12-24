@@ -1,0 +1,87 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ItsMarkSpring Etsy AI Manager</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;600&family=Playfair+Display&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#faf8f6;color:#29211f;font:14px "DM Sans",sans-serif;display:flex;min-height:100vh}
+aside{width:210px;background:#fff;border-right:1px solid #eee5e1;padding:24px 20px}
+main{flex:1;padding:36px 5vw;max-width:980px}
+h1,h2{font-family:"Playfair Display",serif;font-weight:400}
+.card{background:#fff;border:1px solid #eee5e1;border-radius:12px;padding:20px;margin:0 0 16px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px}.stats b{display:block;font-size:22px;margin-top:8px}
+button,.btn{background:#29211f;color:#fff;border:0;border-radius:8px;padding:11px 18px;font:inherit;cursor:pointer;text-decoration:none;display:inline-block}
+button.alt{background:#f6e9eb;color:#7d4f5a}
+input,textarea,select{box-sizing:border-box;width:100%;padding:10px;margin:4px 0 12px;border:1px solid #ddd2ce;border-radius:8px;font:inherit}
+input[type=checkbox]{width:auto}
+#msg{position:sticky;top:0;color:#7d4f5a;font-weight:600;min-height:20px}
+@media(max-width:700px){body{display:block}aside{width:auto}}
+</style>
+<aside><h2>ItsMarkSpring</h2><p>Etsy AI manager</p><a class="btn" href="/api/connect">Connect Etsy shop</a></aside>
+<main>
+<div id="msg" role="status"></div>
+<form id="login" class="card" hidden><h2>Log in</h2><input type="password" id="pw" placeholder="App password" required><button>Log in</button></form>
+<div id="app" hidden>
+<h1>Good day, MarkSpring.</h1>
+<div class="stats" id="stats"></div><br>
+<form id="settings" class="card"><h2>Settings and Etsy connection</h2>
+<p>1. In your Etsy app, set this Callback URL:<br><b id="cb"></b></p>
+<p>2. Paste your keys and save. Saved keys stay hidden; leave a box empty to keep it.</p>
+<label>Etsy keystring<input name="ETSY_KEYSTRING" type="password" autocomplete="off"></label>
+<label>Etsy shared secret<input name="ETSY_SHARED_SECRET" type="password" autocomplete="off"></label>
+<label>Anthropic API key (for AI)<input name="ANTHROPIC_API_KEY" type="password" autocomplete="off"></label>
+<p id="keys"></p>
+<button>Save keys</button> <a class="btn" href="/api/connect">Connect Etsy shop</a></form>
+<form id="add" class="card"><h2>Add a digital product</h2>
+<label>What is it? Who is it for?<textarea id="notes" required></textarea></label>
+<label>Cover and mockup images (JPG or PNG)<input type="file" id="images" accept="image/jpeg,image/png" multiple required></label>
+<label>Customer files (up to 5, 20 MB each)<input type="file" id="files" multiple required></label>
+<p><label><input type="checkbox" id="auto"> Publish automatically without my review</label></p>
+<button>Upload and generate listing</button></form>
+<div id="list"></div></div></main>
+<script>
+const $=s=>document.querySelector(s),say=t=>$("#msg").textContent=t;
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+let S;
+async function api(route,body,raw){
+  const r=await fetch("/api/"+route,body===undefined?{}:{method:"POST",body:raw?body:JSON.stringify(body)});
+  const d=await r.json().catch(()=>({error:"Server error "+r.status}));
+  if(r.status===401){if(d.firstRun){d.error="First visit: create a password (10+ characters)"}$("#login").hidden=false;$("#app").hidden=true}
+  if(!r.ok)throw Error(d.error);return d}
+async function load(){
+  S=await api("state");$("#app").hidden=false;$("#login").hidden=true;
+  $("#stats").innerHTML=[["Products",S.products.length],["Awaiting approval",S.products.filter(p=>p.status==="review").length],["Etsy listings",S.shop?S.shop.listings:"Not connected"],["Orders",S.orders??"—"]].map(([k,v])=>`<div class="card">${k}<b>${esc(v)}</b></div>`).join("");
+  if(S.warning)say(S.warning);
+  $("#cb").textContent=S.callback;
+  $("#keys").textContent=`Etsy keys: ${S.etsyKeys?"saved":"missing"}. AI key: ${S.aiKey?"saved":"missing"}. Shop: ${S.shop?S.shop.name:"not connected"}.`;
+  $("#list").innerHTML=S.products.map(p=>`<div class="card" data-id="${p.id}"><h2>${esc(p.title||p.notes)}</h2><p>Status: ${p.status}</p>${p.status==="published"?`<a href="https://www.etsy.com/listing/${+p.listing_id}" target="_blank">View on Etsy</a>`:`
+  <label>Title<input name="title" maxlength="140" value="${esc(p.title)}"></label>
+  <label>Description<textarea name="description" rows="8">${esc(p.description)}</textarea></label>
+  <label>Tags, separated by commas<input name="tags" value="${esc(p.tags.join(", "))}"></label>
+  <label>Price (shop currency)<input name="price" type="number" step="0.01" value="${+p.price}"></label>
+  <label>Category<select name="category_id">${p.categories.map(c=>`<option value="${c.id}" ${c.id==p.category_id?"selected":""}>${esc(c.name)}</option>`).join("")}</select></label>
+  <button data-do="publish">Approve and publish</button> <button class="alt" data-do="generate">Regenerate</button> <button class="alt" data-do="delete">Delete</button>`}</div>`).join("")}
+async function publish(id){let r;do{r=await api("publish",{id});say(r.step)}while(!r.done)}
+async function thumb(file){const i=await createImageBitmap(file),k=Math.min(1,1000/Math.max(i.width,i.height)),c=document.createElement("canvas");c.width=i.width*k;c.height=i.height*k;c.getContext("2d").drawImage(i,0,0,c.width,c.height);return c.toDataURL("image/jpeg",.8).split(",")[1]}
+$("#login").onsubmit=async e=>{e.preventDefault();try{await api("login",{password:$("#pw").value});say("");await load()}catch(x){say(x.message)}};
+$("#settings").onsubmit=async e=>{e.preventDefault();try{await api("settings",Object.fromEntries(new FormData(e.target)));e.target.reset();say("Keys saved");await load()}catch(x){say(x.message)}};
+$("#add").onsubmit=async e=>{e.preventDefault();const btn=e.target.querySelector("button");
+  const all=[...[...$("#images").files].map(f=>[f,"image"]),...[...$("#files").files].map(f=>[f,"file"])],size=3*1024*1024;
+  if($("#files").files.length>5||all.some(([f])=>f.size>20*1024*1024))return say("Use at most 5 files, each under 20 MB");
+  btn.disabled=true;
+  try{
+    const p=await api("create",{notes:$("#notes").value,assets:all.map(([f,kind])=>({name:f.name,type:f.type,kind,chunks:Math.ceil(f.size/size)}))});
+    for(const[a,[f]]of all.entries())for(let n=0;n*size<f.size;n++){say(`Uploading ${f.name}`);await api(`chunk?id=${p.id}&a=${a}&n=${n}`,f.slice(n*size,(n+1)*size),true)}
+    say("AI is writing the listing");await api("generate",{id:p.id,image:await thumb($("#images").files[0])});
+    if($("#auto").checked)await publish(p.id);
+    e.target.reset();say("Done")
+  }catch(x){say(x.message)}
+  btn.disabled=false;load()};
+$("#list").onclick=async e=>{const act=e.target.dataset.do;if(!act)return;
+  const card=e.target.closest("[data-id]"),id=card.dataset.id,v=n=>card.querySelector(`[name=${n}]`).value;
+  if(act!=="generate"&&!confirm(act==="publish"?"Publish live on Etsy? Etsy charges a listing fee.":"Delete from this workspace?"))return;
+  e.target.disabled=true;say("Working");
+  try{
+    if(act==="publish"){await api("save",{id,title:v("title"),description:v("description"),tags:v("tags").split(",").map(t=>t.trim()).filter(Boolean).slice(0,13),price:+v("price"),category_id:+v("category_id")});await publish(id)}
+    else{await api(act,{id});say("Done")}
+    await load()
+  }catch(x){say(x.message);e.target.disabled=false}};
+load().catch(e=>say(e.message));
+</script></html>
