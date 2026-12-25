@@ -42,6 +42,9 @@ async function categories(words) {
 async function ai(p, image) {
   const content = [{ type: "text", text: `Write an Etsy listing for a digital download. Seller notes: ${p.notes}. Files: ${p.assets.map(a => a.name).join(", ")}. Describe only what the notes, file names and image show. Reply with JSON only: {"title":"max 140 chars","description":"plain text","tags":["13 tags, each max 20 chars"],"price":4.99,"category":"2-4 category keywords"}` }];
   if (image) content.unshift({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: image } });
+  return claude(content);
+}
+async function claude(content) {
   const d = await call("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "x-api-key": E.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
@@ -64,17 +67,17 @@ async function publishStep(p) {
   if (i >= 0) {
     const a = p.assets[i], parts = [];
     for (let n = 0; n < a.chunks; n++) parts.push(await db().get(`c/${p.id}/${i}/${n}`, { type: "arrayBuffer" }));
-    const f = new FormData(), img = a.kind === "image";
-    f.append(img ? "image" : "file", new Blob(parts, { type: a.type }), a.name);
-    if (!img) f.append("name", a.name);
-    f.append("rank", String(p.assets.slice(0, i + 1).filter(x => x.kind === a.kind).length));
-    await etsy(`/shops/:shop/listings/${p.listing_id}/${img ? "images" : "files"}`, { method: "POST", body: f });
+    const f = new FormData(),  k = a.kind;
+    f.append(k, new Blob(parts, { type: a.type }), a.name);
+    if (k !== "image") f.append("name", a.name);
+    if (k !== "video") f.append("rank", String(p.assets.slice(0, i + 1).filter(x => x.kind === k).length));
+    await etsy(`/shops/:shop/listings/${p.listing_id}/${k}s`, { method: "POST", body: f });
     a.sent = true; await save();
     for (let n = 0; n < a.chunks; n++) await db().delete(`c/${p.id}/${i}/${n}`);
     return { step: `Uploaded ${a.name}` };
   }
   await etsy(`/shops/:shop/listings/${p.listing_id}`, { method: "PATCH", body: new URLSearchParams({ state: "active" }) });
-  p.status = "published"; await save();
+  p.status = "published"; p.thumbs = []; await save();
   return { step: "Published", done: true };
 }
 
@@ -124,8 +127,8 @@ export default async req => {
       if (connected) try {
         const x = await etsy("/shops/:shop");
         shop = { name: x.shop_name, url: x.url, icon: x.icon_url_fullxfull, currency: x.currency_code, listings: x.listing_active_count, sales: x.transaction_sold_count, fans: x.num_favorers };
-        const l = await etsy("/shops/:shop/listings?state=active&limit=24");
-        listings = l.results.map(i => ({ title: i.title, price: money(i.price), views: i.views, fans: i.num_favorers, url: i.url }));
+        const l = await etsy("/shops/:shop/listings?state=active&limit=24&includes=Images");
+        listings = l.results.map(i => ({ id: i.listing_id, image: i.images?.[0]?.url_570xN, title: i.title, price: money(i.price), views: i.views, fans: i.num_favorers, url: i.url }));
         const r = await etsy("/shops/:shop/receipts?limit=8");
         orders = r.count;
         recent = r.results.map(i => ({ buyer: i.name, total: money(i.grandtotal), date: i.created_timestamp * 1000 }));
@@ -143,9 +146,20 @@ export default async req => {
     }
     const b = await req.json();
     if (route === "create") {
-      const p = { id: crypto.randomUUID(), notes: b.notes, assets: b.assets, status: "uploaded", title: "", description: "", tags: [], price: 4.99, categories: [] };
+      const p = { id: crypto.randomUUID(), notes: b.notes, assets: b.assets, thumbs: b.thumbs, status: "uploaded", title: "", description: "", tags: [], price: 4.99, categories: [] };
       await db().setJSON(`p/${p.id}`, p);
       return json(p);
+    }
+    if (route === "promote" || route === "seo") {
+      const l = await etsy(`/listings/${+b.listing_id}`);
+      const info = `Title: ${l.title}\nTags: ${l.tags}\nDescription: ${l.description.slice(0, 1500)}`;
+      return json(await claude([{ type: "text", text: (route === "seo"
+        ? `Improve this Etsy listing for search. Stay truthful. Reply JSON only: {"title":"max 140 chars","tags":["13 tags, max 20 chars"],"tips":"short advice"}\n`
+        : `Write honest social posts for this Etsy product, no invented discounts or reviews. Reply JSON only: {"pinterest":"","instagram":"with hashtags","facebook":""}\n`) + info }]));
+    }
+    if (route === "apply") {
+      await etsy(`/shops/:shop/listings/${+b.listing_id}`, { method: "PATCH", body: new URLSearchParams({ title: b.title, tags: b.tags.join(",") }) });
+      return json({ ok: true });
     }
     const p = await db().get(`p/${b.id}`, { type: "json" });
     if (!p) throw new Error("Product not found");
@@ -161,6 +175,7 @@ export default async req => {
       if (!p.title || !p.category_id || !(p.price > 0)) throw new Error("Add a title, category and price first");
       return json(await publishStep(p));
     } else if (route === "delete") {
+      for (const x of (await db().list({ prefix: `c/${p.id}/` })).blobs) await db().delete(x.key);
       await db().delete(`p/${p.id}`);
       return json({ ok: true });
     }

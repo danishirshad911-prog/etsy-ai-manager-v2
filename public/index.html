@@ -26,11 +26,11 @@ input,textarea,select{width:100%;padding:10px;margin:4px 0 12px;border:1px solid
 <section data-v="overview"><h1>Your shop at a glance</h1><div class="card" id="shop"></div><div class="grid stats" id="stats"></div>
 <div class="card"><h2>Recent orders</h2><div id="orders"></div></div></section>
 <section data-v="add-product"><h1>Add product</h1><form id="add" class="card">
-<label>What is it? Who is it for?<textarea id="notes" rows="4" required></textarea></label>
-<label>Cover and mockup images (JPG or PNG)<input type="file" id="images" accept="image/jpeg,image/png" multiple required></label>
-<label>Customer files (up to 5, 20 MB each)<input type="file" id="files" multiple required></label>
+<label>Product package ZIP (customer files, images and videos folders). Select several for bulk upload.<input type="file" id="zips" accept=".zip" multiple required></label>
+<div id="pack"></div>
+<label>Notes for AI (optional)<textarea id="notes" rows="3"></textarea></label>
 <p><label><input type="checkbox" id="auto"> Publish automatically without my review</label></p>
-<button>Upload and generate listing</button></form></section>
+<button>Upload and generate listings</button></form></section>
 <section data-v="products"><h1>Approval queue</h1><div id="list"></div></section>
 <section data-v="listings"><h1>Active Etsy listings</h1><input id="find" placeholder="Search listings"><div class="card" id="live"></div></section>
 <section data-v="setup"><h1>Settings</h1><form id="settings" class="card">
@@ -41,12 +41,14 @@ input,textarea,select{width:100%;padding:10px;margin:4px 0 12px;border:1px solid
 <p id="keys"></p>
 <button>Save keys</button> <a class="btn" href="/api/connect">Connect or reconnect Etsy</a> <button type="button" class="alt" id="off">Disconnect shop</button></form></section>
 </div></main>
+<dialog id="dlg" style="width:min(800px,94vw);border:0;border-radius:12px"><div id="box"></div><form method="dialog"><button class="alt">Close</button></form></dialog>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script>
 const $=s=>document.querySelector(s),say=t=>$("#msg").textContent=t;
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 let S;
 const table=(head,rows,empty)=>rows.length?`<table><tr>${head.map(h=>`<th>${h}</th>`).join("")}</tr>${rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join("")}</tr>`).join("")}</table>`:empty;
-function live(){const q=$("#find").value.toLowerCase();$("#live").innerHTML=table(["Listing","Price","Views","Favorites"],S.listings.filter(l=>l.title.toLowerCase().includes(q)).map(l=>[`<a href="${esc(l.url)}" target="_blank">${l.title.replace(/</g,"&lt;")}</a>`,esc(l.price),+l.views||0,+l.fans||0]),"No listings found.")}
+function live(){const q=$("#find").value.toLowerCase();$("#live").innerHTML=table(["Listing","Price","Views","Favorites","Grow"],S.listings.filter(l=>l.title.toLowerCase().includes(q)).map(l=>[`<a href="${esc(l.url)}" target="_blank">${l.title.replace(/</g,"&lt;")}</a>`,esc(l.price),+l.views||0,+l.fans||0,`<button class="alt" data-act="seo" data-id="${l.id}">SEO</button> <button data-act="promote" data-id="${l.id}">Promote</button>`]),"No listings found.")}
 function view(){const v=location.hash.slice(1)||"overview";document.querySelectorAll("[data-v]").forEach(s=>s.hidden=s.dataset.v!==v);document.querySelectorAll("nav a").forEach(a=>a.classList.toggle("on",a.hash==="#"+v))}
 addEventListener("hashchange",view);view();
 $("#find").oninput=live;
@@ -72,25 +74,48 @@ async function load(){
   <label>Tags, separated by commas<input name="tags" value="${esc(p.tags.join(", "))}"></label>
   <label>Price (shop currency)<input name="price" type="number" step="0.01" value="${+p.price}"></label>
   <label>Category<select name="category_id">${p.categories.map(c=>`<option value="${c.id}" ${c.id==p.category_id?"selected":""}>${esc(c.name)}</option>`).join("")}</select></label>
-  <button data-do="publish">Approve and publish</button> <button class="alt" data-do="generate">Regenerate</button> <button class="alt" data-do="delete">Delete</button>`}</div>`).join("")||`<div class="card">No products yet. <a href="#add-product">Add your first product</a></div>`}
+  <button class="alt" data-do="preview">Preview page</button> <button data-do="publish">Approve and publish</button> <button class="alt" data-do="generate">Regenerate</button> <button class="alt" data-do="delete">Delete</button>`}</div>`).join("")||`<div class="card">No products yet. <a href="#add-product">Add your first product</a></div>`}
 async function publish(id){let r;do{r=await api("publish",{id});say(r.step)}while(!r.done)}
-async function thumb(file){const i=await createImageBitmap(file),k=Math.min(1,1000/Math.max(i.width,i.height)),c=document.createElement("canvas");c.width=i.width*k;c.height=i.height*k;c.getContext("2d").drawImage(i,0,0,c.width,c.height);return c.toDataURL("image/jpeg",.8).split(",")[1]}
+async function thumb(file,max=1000){const i=await createImageBitmap(file),k=Math.min(1,max/Math.max(i.width,i.height)),c=document.createElement("canvas");c.width=i.width*k;c.height=i.height*k;c.getContext("2d").drawImage(i,0,0,c.width,c.height);return c.toDataURL("image/jpeg",.8).split(",")[1]}
 $("#login").onsubmit=async e=>{e.preventDefault();try{await api("login",{password:$("#pw").value});say("");await load()}catch(x){say(x.message)}};
 $("#settings").onsubmit=async e=>{e.preventDefault();try{await api("settings",Object.fromEntries(new FormData(e.target)));e.target.reset();say("Keys saved");await load()}catch(x){say(x.message)}};
-$("#add").onsubmit=async e=>{e.preventDefault();const btn=e.target.querySelector("button");
-  const all=[...[...$("#images").files].map(f=>[f,"image"]),...[...$("#files").files].map(f=>[f,"file"])],size=3*1024*1024;
-  if($("#files").files.length>5||all.some(([f])=>f.size>20*1024*1024))return say("Use at most 5 files, each under 20 MB");
-  btn.disabled=true;
-  try{
-    const p=await api("create",{notes:$("#notes").value,assets:all.map(([f,kind])=>({name:f.name,type:f.type,kind,chunks:Math.ceil(f.size/size)}))});
-    for(const[a,[f]]of all.entries())for(let n=0;n*size<f.size;n++){say(`Uploading ${f.name}`);await api(`chunk?id=${p.id}&a=${a}&n=${n}`,f.slice(n*size,(n+1)*size),true)}
-    say("AI is writing the listing");await api("generate",{id:p.id,image:await thumb($("#images").files[0])});
-    if($("#auto").checked)await publish(p.id);
-    e.target.reset();say("Done");location.hash="products"
+const TYPES={jpg:"image/jpeg",jpeg:"image/jpeg",png:"image/png",gif:"image/gif",mp4:"video/mp4",mov:"video/quicktime",pdf:"application/pdf",zip:"application/zip"},MB=1048576;
+async function unpack(zip){
+  const z=await JSZip.loadAsync(zip),o={image:[],video:[],file:[]};
+  for(const e of Object.values(z.files).sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}))){
+    const path=e.name.split("/"),name=path.pop();
+    if(e.dir||name.startsWith(".")||path.includes("__MACOSX"))continue;
+    const type=TYPES[name.split(".").pop().toLowerCase()]||"application/octet-stream";
+    const kind=/customer|client|buyer|deliver/i.test(path.join("/"))?"file":type.split("/")[0];
+    o[kind==="image"||kind==="video"?kind:"file"].push(new File([await e.async("blob")],name,{type}))}
+  if(o.file.length>5){const c=new JSZip();o.file.forEach(f=>c.file(f.name,f));o.file=[new File([await c.generateAsync({type:"blob"})],"your-files.zip",{type:"application/zip"})]}
+  const bad=!o.image.length?"no listing images":!o.file.length?"no customer files (name that folder 'customer files')":o.image.length>20?"more than 20 images":o.video.length>2?"more than 2 videos":o.file.some(f=>f.size>20*MB)?"a customer file over 20 MB":o.video.some(f=>f.size>100*MB)?"a video over 100 MB":"";
+  if(bad)throw Error(`${zip.name}: ${bad}`);return o}
+const pics=a=>a.map(s=>`<img src="${s}" style="width:90px;height:90px;object-fit:cover;margin:3px;border-radius:6px">`).join("");
+$("#zips").onchange=async()=>{$("#pack").innerHTML="";try{for(const z of $("#zips").files){const o=await unpack(z);
+  $("#pack").insertAdjacentHTML("beforeend",`<p><b>${esc(z.name)}</b>: ${o.image.length} images, ${o.video.length} videos, ${o.file.length} customer files (${esc(o.file.map(f=>f.name).join(", "))})</p>${pics(o.image.map(f=>URL.createObjectURL(f)))}${o.video.map(f=>`<video src="${URL.createObjectURL(f)}" controls muted style="width:180px"></video>`).join("")}`)}}catch(x){say(x.message)}};
+$("#add").onsubmit=async e=>{e.preventDefault();const btn=e.target.querySelector("button"),size=3*MB;btn.disabled=true;
+  try{for(const z of $("#zips").files){
+    say(`Reading ${z.name}`);const o=await unpack(z),all=[...o.image,...o.video,...o.file];
+    const thumbs=[];for(const f of o.image.slice(0,6))thumbs.push("data:image/jpeg;base64,"+await thumb(f,400));
+    const p=await api("create",{notes:$("#notes").value||z.name.replace(/\.zip$/i,""),thumbs,assets:all.map((f,i)=>({name:f.name,type:f.type,kind:i<o.image.length?"image":i<o.image.length+o.video.length?"video":"file",chunks:Math.ceil(f.size/size)}))});
+    for(const[a,f]of all.entries())for(let n=0;n*size<f.size;n++){say(`Uploading ${f.name} ${Math.round(n*size/f.size*100)}%`);await api(`chunk?id=${p.id}&a=${a}&n=${n}`,f.slice(n*size,(n+1)*size),true)}
+    say("AI is writing the listing");await api("generate",{id:p.id,image:await thumb(o.image[0])});
+    if($("#auto").checked)await publish(p.id)}
+    e.target.reset();$("#pack").innerHTML="";say("Done");location.hash="products"
   }catch(x){say(x.message)}
   btn.disabled=false;load()};
+const show=html=>{$("#box").innerHTML=html;$("#dlg").showModal()};
+$("#live").onclick=async e=>{const{act,id}=e.target.dataset;if(!act)return;const l=S.listings.find(l=>l.id==id);e.target.disabled=true;say("AI is working");
+  try{const r=await api(act,{listing_id:l.id});say("");
+    if(act==="seo"){show(`<h2>SEO suggestion</h2><p><b>${esc(r.title)}</b></p><p>${esc(r.tags.join(", "))}</p><p>${esc(r.tips)}</p><button id="apply">Apply title and tags to Etsy</button><br><br>`);
+      $("#apply").onclick=async()=>{if(!confirm("Change this live listing?"))return;try{await api("apply",{listing_id:l.id,title:r.title,tags:r.tags});$("#dlg").close();await load();say("Listing updated")}catch(x){say(x.message)}}}
+    else{const q=encodeURIComponent;show(`<h2>Promote</h2>${["pinterest","instagram","facebook"].map(k=>`<label>${k}<textarea rows="5">${esc(r[k])}</textarea></label>`).join("")}<p><a class="btn" target="_blank" href="https://www.pinterest.com/pin/create/button/?url=${q(l.url)}&media=${q(l.image||"")}&description=${q(r.pinterest)}">Pin on Pinterest</a> <a class="btn" target="_blank" href="https://www.facebook.com/sharer/sharer.php?u=${q(l.url)}">Share on Facebook</a></p>`)}
+  }catch(x){say(x.message)}e.target.disabled=false};
 $("#list").onclick=async e=>{const act=e.target.dataset.do;if(!act)return;
   const card=e.target.closest("[data-id]"),id=card.dataset.id,v=n=>card.querySelector(`[name=${n}]`).value;
+  if(act==="preview"){const p=S.products.find(p=>p.id===id),n=k=>p.assets.filter(a=>a.kind===k).length,t=v("tags").split(",").filter(x=>x.trim());
+    return show(`<div class="grid"><div>${p.thumbs?.length?`<img src="${p.thumbs[0]}" style="width:100%;border-radius:8px">${pics(p.thumbs.slice(1))}`:""}</div><div><h2>${esc(v("price"))} ${esc(S.shop?.currency||"")}</h2><p><b>${esc(v("title"))}</b></p><p>Digital download</p><p style="white-space:pre-wrap">${esc(v("description"))}</p></div></div><p>${t.map(esc).join(" · ")}</p><p><b>Checklist:</b> ${n("image")} images ${n("image")>=5?"✓":"(add 5 or more)"}, ${n("video")} videos ${n("video")?"✓":"(add one)"}, ${t.length}/13 tags, title ${v("title").length}/140</p>`)}
   if(act!=="generate"&&!confirm(act==="publish"?"Publish live on Etsy? Etsy charges a listing fee.":"Delete from this workspace?"))return;
   e.target.disabled=true;say("Working");
   try{
