@@ -1,45 +1,56 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ItsMarkSpring Etsy AI Manager</title>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;600&family=Playfair+Display&display=swap" rel="stylesheet">
 <style>
-body{margin:0;background:#faf8f6;color:#29211f;font:14px "DM Sans",sans-serif;display:flex;min-height:100vh}
-aside{width:210px;background:#fff;border-right:1px solid #eee5e1;padding:24px 20px}
-main{flex:1;padding:36px 5vw;max-width:980px}
-h1,h2{font-family:"Playfair Display",serif;font-weight:400}
-.card{background:#fff;border:1px solid #eee5e1;border-radius:12px;padding:20px;margin:0 0 16px}
-.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px}.stats b{display:block;font-size:22px;margin-top:8px}
-button,.btn{background:#29211f;color:#fff;border:0;border-radius:8px;padding:11px 18px;font:inherit;cursor:pointer;text-decoration:none;display:inline-block}
-button.alt{background:#f6e9eb;color:#7d4f5a}
-input,textarea,select{box-sizing:border-box;width:100%;padding:10px;margin:4px 0 12px;border:1px solid #ddd2ce;border-radius:8px;font:inherit}
-input[type=checkbox]{width:auto}
-#msg{position:sticky;top:0;color:#7d4f5a;font-weight:600;min-height:20px}
-@media(max-width:700px){body{display:block}aside{width:auto}}
+:root{--ink:#2a1f23;--plum:#7d4f5a;--blush:#f6e9eb;--line:#ece3df}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:#faf8f6;color:var(--ink);font:14px/1.5 "DM Sans",sans-serif;display:flex;min-height:100vh}
+aside{width:230px;flex:none;background:var(--ink);color:#fff;padding:24px 14px;position:sticky;top:0;height:100vh}
+aside h2{margin:0 10px 24px}nav a{display:block;color:#d9cdd0;text-decoration:none;padding:10px;border-radius:8px}nav a.on{background:var(--plum);color:#fff}
+main{flex:1;min-width:0;padding:28px 4vw;max-width:1100px}
+h1,h2{font-family:"Playfair Display",serif;font-weight:400;line-height:1.25}h2{margin-top:0}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:20px;margin-bottom:16px;overflow:auto}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px}.stats b{display:block;font:32px "Playfair Display",serif}
+#shop{display:flex;gap:16px;align-items:center;flex-wrap:wrap}#shop img{width:60px;height:60px;border-radius:50%}#shop h2{margin:0}#shop .btn{margin-left:auto}
+.dot{color:#3d7a54;font-weight:600}
+table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line)}
+a{color:var(--plum)}button,.btn{background:var(--ink);color:#fff;border:0;border-radius:8px;padding:10px 16px;font:inherit;cursor:pointer;text-decoration:none;display:inline-block}
+button.alt{background:var(--blush);color:var(--plum)}button:disabled{opacity:.5}
+input,textarea,select{width:100%;padding:10px;margin:4px 0 12px;border:1px solid #ddd2ce;border-radius:8px;font:inherit}input[type=checkbox]{width:auto}
+#msg{position:fixed;right:16px;bottom:16px;background:var(--plum);color:#fff;padding:12px 18px;border-radius:10px;max-width:320px;z-index:2}#msg:empty{display:none}
+@media(max-width:700px){body{display:block}aside{width:auto;height:auto;position:static}nav{display:flex;flex-wrap:wrap}main{padding:16px}}
 </style>
-<aside><h2>ItsMarkSpring</h2><p>Etsy AI manager</p><a class="btn" href="/api/connect">Connect Etsy shop</a></aside>
-<main>
-<div id="msg" role="status"></div>
+<aside><h2>ItsMarkSpring</h2><nav><a href="#overview">Overview</a><a href="#add-product">Add product</a><a href="#products">Approval queue</a><a href="#listings">Etsy listings</a><a href="#setup">Settings</a></nav></aside>
+<main><div id="msg" role="status"></div>
 <form id="login" class="card" hidden><h2>Log in</h2><input type="password" id="pw" placeholder="App password" required><button>Log in</button></form>
 <div id="app" hidden>
-<h1>Good day, MarkSpring.</h1>
-<div class="stats" id="stats"></div><br>
-<form id="settings" class="card"><h2>Settings and Etsy connection</h2>
-<p>1. In your Etsy app, set this Callback URL:<br><b id="cb"></b></p>
-<p>2. Paste your keys and save. Saved keys stay hidden; leave a box empty to keep it.</p>
-<label>Etsy keystring<input name="ETSY_KEYSTRING" type="password" autocomplete="off"></label>
-<label>Etsy shared secret<input name="ETSY_SHARED_SECRET" type="password" autocomplete="off"></label>
-<label>Anthropic API key (for AI)<input name="ANTHROPIC_API_KEY" type="password" autocomplete="off"></label>
-<p id="keys"></p>
-<button>Save keys</button> <a class="btn" href="/api/connect">Connect Etsy shop</a></form>
-<form id="add" class="card"><h2>Add a digital product</h2>
-<label>What is it? Who is it for?<textarea id="notes" required></textarea></label>
+<section data-v="overview"><h1>Your shop at a glance</h1><div class="card" id="shop"></div><div class="grid stats" id="stats"></div>
+<div class="card"><h2>Recent orders</h2><div id="orders"></div></div></section>
+<section data-v="add-product"><h1>Add product</h1><form id="add" class="card">
+<label>What is it? Who is it for?<textarea id="notes" rows="4" required></textarea></label>
 <label>Cover and mockup images (JPG or PNG)<input type="file" id="images" accept="image/jpeg,image/png" multiple required></label>
 <label>Customer files (up to 5, 20 MB each)<input type="file" id="files" multiple required></label>
 <p><label><input type="checkbox" id="auto"> Publish automatically without my review</label></p>
-<button>Upload and generate listing</button></form>
-<div id="list"></div></div></main>
+<button>Upload and generate listing</button></form></section>
+<section data-v="products"><h1>Approval queue</h1><div id="list"></div></section>
+<section data-v="listings"><h1>Active Etsy listings</h1><input id="find" placeholder="Search listings"><div class="card" id="live"></div></section>
+<section data-v="setup"><h1>Settings</h1><form id="settings" class="card">
+<p>Callback URL for your Etsy app:<br><b id="cb"></b></p>
+<label>Etsy keystring<input name="ETSY_KEYSTRING" type="password" autocomplete="off"></label>
+<label>Etsy shared secret<input name="ETSY_SHARED_SECRET" type="password" autocomplete="off"></label>
+<label>Anthropic API key<input name="ANTHROPIC_API_KEY" type="password" autocomplete="off"></label>
+<p id="keys"></p>
+<button>Save keys</button> <a class="btn" href="/api/connect">Connect or reconnect Etsy</a> <button type="button" class="alt" id="off">Disconnect shop</button></form></section>
+</div></main>
 <script>
 const $=s=>document.querySelector(s),say=t=>$("#msg").textContent=t;
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 let S;
+const table=(head,rows,empty)=>rows.length?`<table><tr>${head.map(h=>`<th>${h}</th>`).join("")}</tr>${rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join("")}</tr>`).join("")}</table>`:empty;
+function live(){const q=$("#find").value.toLowerCase();$("#live").innerHTML=table(["Listing","Price","Views","Favorites"],S.listings.filter(l=>l.title.toLowerCase().includes(q)).map(l=>[`<a href="${esc(l.url)}" target="_blank">${l.title.replace(/</g,"&lt;")}</a>`,esc(l.price),+l.views||0,+l.fans||0]),"No listings found.")}
+function view(){const v=location.hash.slice(1)||"overview";document.querySelectorAll("[data-v]").forEach(s=>s.hidden=s.dataset.v!==v);document.querySelectorAll("nav a").forEach(a=>a.classList.toggle("on",a.hash==="#"+v))}
+addEventListener("hashchange",view);view();
+$("#find").oninput=live;
+$("#off").onclick=async()=>{if(!confirm("Disconnect this Etsy shop?"))return;try{await api("disconnect",{});await load();say("Shop disconnected")}catch(x){say(x.message)}};
 async function api(route,body,raw){
   const r=await fetch("/api/"+route,body===undefined?{}:{method:"POST",body:raw?body:JSON.stringify(body)});
   const d=await r.json().catch(()=>({error:"Server error "+r.status}));
@@ -47,17 +58,21 @@ async function api(route,body,raw){
   if(!r.ok)throw Error(d.error);return d}
 async function load(){
   S=await api("state");$("#app").hidden=false;$("#login").hidden=true;
-  $("#stats").innerHTML=[["Products",S.products.length],["Awaiting approval",S.products.filter(p=>p.status==="review").length],["Etsy listings",S.shop?S.shop.listings:"Not connected"],["Orders",S.orders??"—"]].map(([k,v])=>`<div class="card">${k}<b>${esc(v)}</b></div>`).join("");
+  const x=S.shop;
+  $("#shop").innerHTML=x?`${x.icon?`<img src="${esc(x.icon)}" alt="">`:""}<div><h2>${esc(x.name)}</h2><span class="dot">● Connected</span>, currency ${esc(x.currency)}</div><a class="btn" href="${esc(x.url)}" target="_blank">Open shop</a>`:`<div><h2>${S.connected?"Shop connected, details unavailable":"No shop connected"}</h2>${S.connected?esc(S.warning):"Add your keys, then connect."}</div><a class="btn" href="#setup">Open settings</a>`;
+  $("#stats").innerHTML=[["Active listings",x?.listings],["Total sales",x?.sales],["Orders",S.orders],["Shop favorites",x?.fans],["Awaiting approval",S.products.filter(p=>p.status==="review").length],["Published from here",S.products.filter(p=>p.status==="published").length]].map(([k,v])=>`<div class="card">${k}<b>${esc(v??"—")}</b></div>`).join("");
+  $("#orders").innerHTML=table(["Buyer","Total","Date"],S.recent.map(o=>[esc(o.buyer),esc(o.total),new Date(o.date).toLocaleDateString()]),"No orders to show yet.");
+  live();
   if(S.warning)say(S.warning);
   $("#cb").textContent=S.callback;
-  $("#keys").textContent=`Etsy keys: ${S.etsyKeys?"saved":"missing"}. AI key: ${S.aiKey?"saved":"missing"}. Shop: ${S.shop?S.shop.name:"not connected"}.`;
+  $("#keys").textContent=`Etsy keys: ${S.etsyKeys?"saved":"missing"}. AI key: ${S.aiKey?"saved":"missing"}. Shop: ${x?x.name:S.connected?"connected":"not connected"}.`;
   $("#list").innerHTML=S.products.map(p=>`<div class="card" data-id="${p.id}"><h2>${esc(p.title||p.notes)}</h2><p>Status: ${p.status}</p>${p.status==="published"?`<a href="https://www.etsy.com/listing/${+p.listing_id}" target="_blank">View on Etsy</a>`:`
   <label>Title<input name="title" maxlength="140" value="${esc(p.title)}"></label>
   <label>Description<textarea name="description" rows="8">${esc(p.description)}</textarea></label>
   <label>Tags, separated by commas<input name="tags" value="${esc(p.tags.join(", "))}"></label>
   <label>Price (shop currency)<input name="price" type="number" step="0.01" value="${+p.price}"></label>
   <label>Category<select name="category_id">${p.categories.map(c=>`<option value="${c.id}" ${c.id==p.category_id?"selected":""}>${esc(c.name)}</option>`).join("")}</select></label>
-  <button data-do="publish">Approve and publish</button> <button class="alt" data-do="generate">Regenerate</button> <button class="alt" data-do="delete">Delete</button>`}</div>`).join("")}
+  <button data-do="publish">Approve and publish</button> <button class="alt" data-do="generate">Regenerate</button> <button class="alt" data-do="delete">Delete</button>`}</div>`).join("")||`<div class="card">No products yet. <a href="#add-product">Add your first product</a></div>`}
 async function publish(id){let r;do{r=await api("publish",{id});say(r.step)}while(!r.done)}
 async function thumb(file){const i=await createImageBitmap(file),k=Math.min(1,1000/Math.max(i.width,i.height)),c=document.createElement("canvas");c.width=i.width*k;c.height=i.height*k;c.getContext("2d").drawImage(i,0,0,c.width,c.height);return c.toDataURL("image/jpeg",.8).split(",")[1]}
 $("#login").onsubmit=async e=>{e.preventDefault();try{await api("login",{password:$("#pw").value});say("");await load()}catch(x){say(x.message)}};
@@ -71,7 +86,7 @@ $("#add").onsubmit=async e=>{e.preventDefault();const btn=e.target.querySelector
     for(const[a,[f]]of all.entries())for(let n=0;n*size<f.size;n++){say(`Uploading ${f.name}`);await api(`chunk?id=${p.id}&a=${a}&n=${n}`,f.slice(n*size,(n+1)*size),true)}
     say("AI is writing the listing");await api("generate",{id:p.id,image:await thumb($("#images").files[0])});
     if($("#auto").checked)await publish(p.id);
-    e.target.reset();say("Done")
+    e.target.reset();say("Done");location.hash="products"
   }catch(x){say(x.message)}
   btn.disabled=false;load()};
 $("#list").onclick=async e=>{const act=e.target.dataset.do;if(!act)return;

@@ -118,13 +118,23 @@ export default async req => {
     if (route === "state") {
       const { blobs } = await db().list({ prefix: "p/" });
       const products = await Promise.all(blobs.map(b => db().get(b.key, { type: "json" })));
-      let shop = null, orders = null, warning = null;
-      if (await db().get("auth")) try {
-        const s = await etsy("/shops/:shop");
-        shop = { name: s.shop_name, listings: s.listing_active_count };
-        orders = (await etsy("/shops/:shop/receipts?limit=1")).count;
+      let shop = null, orders = null, listings = [], recent = [], warning = null;
+      const connected = !!(await db().get("auth"));
+      const money = m => m ? `${(m.amount / m.divisor).toFixed(2)} ${m.currency_code}` : "";
+      if (connected) try {
+        const x = await etsy("/shops/:shop");
+        shop = { name: x.shop_name, url: x.url, icon: x.icon_url_fullxfull, currency: x.currency_code, listings: x.listing_active_count, sales: x.transaction_sold_count, fans: x.num_favorers };
+        const l = await etsy("/shops/:shop/listings?state=active&limit=24");
+        listings = l.results.map(i => ({ title: i.title, price: money(i.price), views: i.views, fans: i.num_favorers, url: i.url }));
+        const r = await etsy("/shops/:shop/receipts?limit=8");
+        orders = r.count;
+        recent = r.results.map(i => ({ buyer: i.name, total: money(i.grandtotal), date: i.created_timestamp * 1000 }));
       } catch (e) { warning = e.message; }
-      return json({ products, shop, orders, warning, callback: redirect, etsyKeys: !!(E.ETSY_KEYSTRING && E.ETSY_SHARED_SECRET), aiKey: !!E.ANTHROPIC_API_KEY });
+      return json({ products, connected, shop, orders, listings, recent, warning, callback: redirect, etsyKeys: !!(E.ETSY_KEYSTRING && E.ETSY_SHARED_SECRET), aiKey: !!E.ANTHROPIC_API_KEY });
+    }
+    if (route === "disconnect" && req.method === "POST") {
+      await db().delete("auth");
+      return json({ ok: true });
     }
     if (route === "chunk") {
       const q = k => u.searchParams.get(k);
